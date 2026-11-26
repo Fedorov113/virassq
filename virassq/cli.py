@@ -7,6 +7,7 @@ from pathlib import Path
 import click
 import duckdb
 
+from virassq.stage_cli import stage_commands
 from virassq.workflow import screen_representatives
 
 
@@ -107,3 +108,7 @@ def screen_command(
     click.echo(f"Representative actions: {result['representative_actions']}")
     click.echo(f"Quarantine IDs: {result['quarantine_query_ids']}")
     click.echo(f"Run manifest: {output_directory / 'screen.manifest.json'}")
+
+
+for command in stage_commands:
+    cli.add_command(command)
