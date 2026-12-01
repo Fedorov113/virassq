@@ -49,13 +49,17 @@ def read_contig_ids(path: Path) -> list[str]:
 
 
 def split_mmseqs_keys(
-    lookup: Path,
+    sequence_database: Path,
     quarantine_contig_ids: set[str],
 ) -> tuple[list[str], list[str]]:
-    """Split sequence keys using FASTA identifiers from an MMseqs2 lookup."""
+    """Split active sequence keys using contig IDs from the MMseqs2 lookup."""
 
-    if not lookup.is_file():
-        raise FileNotFoundError(f"missing MMseqs2 sequence lookup: {lookup}")
+    index = Path(f"{sequence_database}.index")
+    lookup = Path(f"{sequence_database}.lookup")
+    # createsubdb retains old lookup rows after removing sequences. The
+    # index is the list of keys that may be passed to the next createsubdb.
+    with index.open(encoding="utf-8") as handle:
+        active_keys = {line.split("\t", 1)[0] for line in handle}
 
     retained_keys = []
     quarantine_keys = []
@@ -65,16 +69,21 @@ def split_mmseqs_keys(
             if len(row) < 2:
                 continue
             sequence_key, contig_id = row[0], row[1]
+            if sequence_key not in active_keys:
+                continue
+            active_keys.remove(sequence_key)
             if contig_id in quarantine_contig_ids:
                 quarantine_keys.append(sequence_key)
                 found_quarantine_ids.add(contig_id)
             else:
                 retained_keys.append(sequence_key)
 
+    if active_keys:
+        raise ValueError(f"{len(active_keys)} active MMseqs2 keys are absent from {lookup}")
     missing = quarantine_contig_ids - found_quarantine_ids
     if missing:
         raise ValueError(
-            f"{len(missing)} quarantine contig IDs are absent from {lookup}: "
+            f"{len(missing)} quarantine contig IDs are absent from the sequence database: "
             f"{sorted(missing)[:3]}"
         )
     return retained_keys, quarantine_keys
@@ -243,9 +252,8 @@ def run_reclustering_after_quarantine(
         )
 
     quarantine_contig_ids = read_contig_ids(quarantine_contig_ids_path)
-    lookup = Path(f"{sequence_database}.lookup")
     retained_keys, quarantine_keys = split_mmseqs_keys(
-        lookup,
+        sequence_database,
         set(quarantine_contig_ids),
     )
     if not retained_keys:
